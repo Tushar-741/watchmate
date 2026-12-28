@@ -1,29 +1,30 @@
 from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
+
 class RegistrationSerializer(serializers.ModelSerializer):
-    password2=serializers.CharField(style={'input_type':'password'},write_only=True)
-    
+    password2 = serializers.CharField(write_only=True, style={"input_type": "password"})
+    email = serializers.EmailField(required=True)
+
     class Meta:
-        model=User
-        fields=['username','email','password','password2']
-        extra_kwargs={
-            'password':{'write_only':True}
-        }
-        
-        
-    def save(self):
-        password=self.validated_data['password']
-        password2=self.validated_data['password2']
-        
-        if password!=password2:
-            raise serializers.ValidationError({'error':'p1 and p2 should be same!!'})
-        
-        if User.objects.filter(email=self.validated_data['email']).exists():
-            raise serializers.ValidationError({'error':"email exists already!!"})
-        
-        account=User(email=self.validated_data['email'],username=self.validated_data['username'])
-        account.set_password(password)
-        account.save()
-        
-        return account
+        model = User
+        fields = ["username", "email", "password", "password2"]
+        extra_kwargs = {"password": {"write_only": True, "style": {"input_type": "password"}}}
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["password2"]:
+            raise serializers.ValidationError({"password2": "Passwords must match."})
+        if User.objects.filter(email__iexact=attrs["email"]).exists():
+            raise serializers.ValidationError({"email": "Email is already registered."})
+        candidate = User(username=attrs["username"], email=attrs["email"])
+        try:
+            validate_password(attrs["password"], user=candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": exc.messages}) from exc
+        return attrs
+
+    def create(self, validated_data):
+        validated_data.pop("password2")
+        return User.objects.create_user(**validated_data)
